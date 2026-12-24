@@ -1,0 +1,323 @@
+namespace bloodsnap
+
+pub struct Binding {
+    id: u32,
+    spec: str,
+    keycode: u32,
+    mods: u32,
+    action: Action,
+    action_name: str,
+}
+
+@derive(Copy)
+pub struct ParsedHotkey {
+    keycode: u32,
+    mods: u32,
+}
+
+pub enum ConfigError {
+    Io { message: str },
+    Invalid { message: str },
+}
+
+priv fn to_lower_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    (try out.to_str()).ok() ?? s.clone()
+}
+
+priv fn trim_ascii(s: str) -> str {
+    let n = s.len()
+    let start: u64 = 0
+    while start < n {
+        let b = s.byte(start)
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            start += 1
+        } else {
+            break
+        }
+    }
+    let end = n
+    while end > start {
+        let b = s.byte(end - 1u64)
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    s[start..end].clone()
+}
+
+pub fn parse_action_name(name: str) -> Option<Action> {
+    let k = to_lower_str(trim_ascii(name))
+    if k == "left_half" { .Some(Action.LeftHalf) }
+    else if k == "right_half" { .Some(Action.RightHalf) }
+    else if k == "top_half" { .Some(Action.TopHalf) }
+    else if k == "bottom_half" { .Some(Action.BottomHalf) }
+    else if k == "top_left" { .Some(Action.TopLeft) }
+    else if k == "top_right" { .Some(Action.TopRight) }
+    else if k == "bottom_left" { .Some(Action.BottomLeft) }
+    else if k == "bottom_right" { .Some(Action.BottomRight) }
+    else if k == "left_third" { .Some(Action.LeftThird) }
+    else if k == "center_third" { .Some(Action.CenterThird) }
+    else if k == "right_third" { .Some(Action.RightThird) }
+    else if k == "first_two_thirds" { .Some(Action.FirstTwoThirds) }
+    else if k == "last_two_thirds" { .Some(Action.LastTwoThirds) }
+    else if k == "center_two_thirds" { .Some(Action.CenterTwoThirds) }
+    else if k == "maximize" { .Some(Action.Maximize) }
+    else if k == "almost_maximize" { .Some(Action.AlmostMaximize) }
+    else if k == "center" { .Some(Action.Center) }
+    else if k == "next_display" { .Some(Action.NextDisplay) }
+    else if k == "prev_display" { .Some(Action.PrevDisplay) }
+    else if k == "close_and_mission_control" { .Some(Action.CloseAndMissionControl) }
+    else { .None }
+}
+
+pub fn action_to_name(action: Action) -> str {
+    match action {
+        Action.LeftHalf => "left_half",
+        Action.RightHalf => "right_half",
+        Action.TopHalf => "top_half",
+        Action.BottomHalf => "bottom_half",
+        Action.TopLeft => "top_left",
+        Action.TopRight => "top_right",
+        Action.BottomLeft => "bottom_left",
+        Action.BottomRight => "bottom_right",
+        Action.LeftThird => "left_third",
+        Action.CenterThird => "center_third",
+        Action.RightThird => "right_third",
+        Action.FirstTwoThirds => "first_two_thirds",
+        Action.LastTwoThirds => "last_two_thirds",
+        Action.CenterTwoThirds => "center_two_thirds",
+        Action.Maximize => "maximize",
+        Action.AlmostMaximize => "almost_maximize",
+        Action.Center => "center",
+        Action.NextDisplay => "next_display",
+        Action.PrevDisplay => "prev_display",
+        Action.CloseAndMissionControl => "close_and_mission_control",
+    }
+}
+
+pub fn parse_keycode(token: str) -> Option<u32> {
+    let k = to_lower_str(token)
+    if k == "a" { .Some(0u32) }
+    else if k == "s" { .Some(1u32) }
+    else if k == "d" { .Some(2u32) }
+    else if k == "f" { .Some(3u32) }
+    else if k == "h" { .Some(4u32) }
+    else if k == "g" { .Some(5u32) }
+    else if k == "z" { .Some(6u32) }
+    else if k == "x" { .Some(7u32) }
+    else if k == "c" { .Some(8u32) }
+    else if k == "v" { .Some(9u32) }
+    else if k == "b" { .Some(11u32) }
+    else if k == "q" { .Some(12u32) }
+    else if k == "w" { .Some(13u32) }
+    else if k == "e" { .Some(14u32) }
+    else if k == "r" { .Some(15u32) }
+    else if k == "y" { .Some(16u32) }
+    else if k == "t" { .Some(17u32) }
+    else if k == "1" { .Some(18u32) }
+    else if k == "2" { .Some(19u32) }
+    else if k == "3" { .Some(20u32) }
+    else if k == "4" { .Some(21u32) }
+    else if k == "6" { .Some(22u32) }
+    else if k == "5" { .Some(23u32) }
+    else if k == "=" || k == "equal" { .Some(24u32) }
+    else if k == "9" { .Some(25u32) }
+    else if k == "7" { .Some(26u32) }
+    else if k == "-" || k == "minus" { .Some(27u32) }
+    else if k == "8" { .Some(28u32) }
+    else if k == "0" { .Some(29u32) }
+    else if k == "]" || k == "rbracket" { .Some(30u32) }
+    else if k == "o" { .Some(31u32) }
+    else if k == "u" { .Some(32u32) }
+    else if k == "[" || k == "lbracket" { .Some(33u32) }
+    else if k == "i" { .Some(34u32) }
+    else if k == "p" { .Some(35u32) }
+    else if k == "return" || k == "enter" { .Some(36u32) }
+    else if k == "l" { .Some(37u32) }
+    else if k == "j" { .Some(38u32) }
+    else if k == "'" || k == "quote" { .Some(39u32) }
+    else if k == "k" { .Some(40u32) }
+    else if k == ";" || k == "semicolon" { .Some(41u32) }
+    else if k == "\\" || k == "backslash" { .Some(42u32) }
+    else if k == "," || k == "comma" { .Some(43u32) }
+    else if k == "/" || k == "slash" { .Some(44u32) }
+    else if k == "n" { .Some(45u32) }
+    else if k == "m" { .Some(46u32) }
+    else if k == "." || k == "period" { .Some(47u32) }
+    else if k == "tab" { .Some(48u32) }
+    else if k == "space" { .Some(49u32) }
+    else if k == "`" || k == "grave" { .Some(50u32) }
+    else if k == "delete" || k == "backspace" { .Some(51u32) }
+    else if k == "escape" || k == "esc" { .Some(53u32) }
+    else if k == "left" { .Some(123u32) }
+    else if k == "right" { .Some(124u32) }
+    else if k == "down" { .Some(125u32) }
+    else if k == "up" { .Some(126u32) }
+    else if k == "f1" { .Some(122u32) }
+    else if k == "f2" { .Some(120u32) }
+    else if k == "f3" { .Some(99u32) }
+    else if k == "f4" { .Some(118u32) }
+    else if k == "f5" { .Some(96u32) }
+    else if k == "f6" { .Some(97u32) }
+    else if k == "f7" { .Some(98u32) }
+    else if k == "f8" { .Some(100u32) }
+    else if k == "f9" { .Some(101u32) }
+    else if k == "f10" { .Some(109u32) }
+    else if k == "f11" { .Some(103u32) }
+    else if k == "f12" { .Some(111u32) }
+    else { .None }
+}
+
+pub fn parse_hotkey(spec: str) -> ParsedHotkey fails { ConfigError } {
+    let cleaned = trim_ascii(spec)
+    if cleaned.is_empty() {
+        fail ConfigError.Invalid { message: "Empty hotkey specification" }
+    }
+    let parts = cleaned.split("+")
+    if parts.len() < 2u64 {
+        fail ConfigError.Invalid { message: "Hotkey must include at least one modifier: ${spec}" }
+    }
+    let mods: u32 = 0u32
+    let key_opt: Option<u32> = .None
+    let i: u64 = 0
+    while i < parts.len() {
+        let tok = to_lower_str(trim_ascii(parts[i]))
+        if tok.is_empty() {
+            fail ConfigError.Invalid { message: "Empty token in hotkey: ${spec}" }
+        }
+        if tok == "cmd" || tok == "command" || tok == "meta" || tok == "super" {
+            mods = mods | 256u32
+        } else if tok == "shift" {
+            mods = mods | 512u32
+        } else if tok == "opt" || tok == "option" || tok == "alt" {
+            mods = mods | 2048u32
+        } else if tok == "ctrl" || tok == "control" {
+            mods = mods | 4096u32
+        } else {
+            if key_opt is .Some(_) {
+                fail ConfigError.Invalid { message: "Multiple key tokens in hotkey: ${spec}" }
+            }
+            if parse_keycode(tok) is .Some(kc) {
+                key_opt = .Some(kc)
+            } else {
+                fail ConfigError.Invalid { message: "Unknown key token '${tok}' in hotkey: ${spec}" }
+            }
+        }
+        i += 1
+    }
+    if mods == 0u32 {
+        fail ConfigError.Invalid { message: "Hotkey missing modifier: ${spec}" }
+    }
+    match key_opt {
+        .Some(kc) => ParsedHotkey { keycode: kc, mods: mods },
+        .None => fail ConfigError.Invalid { message: "Hotkey missing key: ${spec}" },
+    }
+}
+
+pub fn default_config_tsv() -> str {
+    "# bloodsnap keybindings (format: hotkey<TAB>action)\n# Reload after editing: launchctl kickstart -k gui/$(id -u)/com.bloodsnap.agent\ncmd+opt+z\tleft_half\ncmd+opt+x\tright_half\ncmd+opt+return\tmaximize\nctrl+opt+left\tleft_half\nctrl+opt+right\tright_half\nctrl+opt+up\ttop_half\nctrl+opt+down\tbottom_half\nctrl+opt+return\tmaximize\nctrl+opt+c\tcenter\nctrl+opt+d\tleft_third\nctrl+opt+f\tcenter_third\nctrl+opt+g\tright_third\nctrl+opt+e\tfirst_two_thirds\nctrl+opt+t\tlast_two_thirds\nctrl+opt+u\ttop_left\nctrl+opt+i\ttop_right\nctrl+opt+j\tbottom_left\nctrl+opt+k\tbottom_right\nctrl+opt+cmd+right\tnext_display\nctrl+opt+cmd+left\tprev_display\nctrl+opt+w\tclose_and_mission_control\n"
+}
+
+pub fn parse_config(text: str) -> Vec<Binding> fails { ConfigError } {
+    let out = Vec.with_capacity<Binding>(32)
+    let seen = Set.new<u64>()
+    let lines = text.lines()
+    let i: u64 = 0
+    while i < lines.len() {
+        let line_no = i + 1u64
+        let clean = trim_ascii(lines[i])
+        if !clean.is_empty() && !clean.starts_with("#") {
+            let cols = clean.split("\t")
+            if cols.len() != 2u64 {
+                fail ConfigError.Invalid { message: "Line ${line_no}: expected '<hotkey><TAB><action>'" }
+            }
+            let spec = trim_ascii(cols[0])
+            let action_str = trim_ascii(cols[1])
+            let hk = parse_hotkey(spec)?
+            let action = match parse_action_name(action_str) {
+                .Some(a) => a,
+                .None => fail ConfigError.Invalid { message: "Line ${line_no}: unknown action '${action_str}'" },
+            }
+            let combo_key = (hk.mods.to_u64() << 16u64) | hk.keycode.to_u64()
+            if seen.contains(combo_key) {
+                fail ConfigError.Invalid { message: "Line ${line_no}: duplicate hotkey '${spec}'" }
+            }
+            let _ = seen.insert(combo_key)
+            let id = (out.len() + 1u64).to_u32()
+            out.push(Binding {
+                id: id,
+                spec: spec,
+                keycode: hk.keycode,
+                mods: hk.mods,
+                action: action,
+                action_name: action_to_name(action),
+            })
+        }
+        i += 1
+    }
+    if out.is_empty() {
+        fail ConfigError.Invalid { message: "Config defines no keybindings" }
+    }
+    out
+}
+
+priv fn ensure_parent_dir(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.path.parent(path)).ok() is .Some(parent) {
+        if !parent.is_empty() && parent != "." {
+            std.sys.Fs.make_dir_all(parent)?
+        }
+    }
+}
+
+pub fn load_or_seed_config(path: str, allow_seed: bool) -> Vec<Binding> needs { std.sys.Fs } fails { ConfigError } {
+    let raw = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if allow_seed && (kind is std.sys.IoKind.NotFound) {
+                let seed = default_config_tsv()
+                let _ = try {
+                    ensure_parent_dir(path)?
+                    let fd = std.sys.Fs.open(path, std.sys.OpenHow.CreateNew)?
+                    let wr = try std.sys.Fs.write_all(fd, std.bytes.of_str(seed))
+                    let cr = try std.sys.Fs.close(move fd)
+                    if wr is .Err(e) {
+                        fail e
+                    }
+                    if cr is .Err(e) {
+                        fail e
+                    }
+                } catch {
+                    std.sys.IoError { .. } => fail ConfigError.Io { message: "Failed to write default config: ${path}" },
+                }
+                seed
+            } else {
+                fail ConfigError.Io { message: "Failed to read config: ${path}" }
+            }
+        }
+        std.Malformed { .. } => {
+            fail ConfigError.Invalid { message: "Malformed UTF-8 in config: ${path}" }
+        }
+    }
+    parse_config(raw)?
+}
+
+pub fn default_config_path(home: str) -> str {
+    if home.is_empty() {
+        return ""
+    }
+    std.path.join(home, ".config/bloodsnap/keys.tsv")
+}

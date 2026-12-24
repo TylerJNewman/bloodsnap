@@ -1,0 +1,248 @@
+namespace bloodsnap
+
+extern service MacSnap {
+    fn init() -> i32 = "bs_init";
+    fn is_trusted(prompt: u32) -> u32 = "bs_is_trusted";
+    fn snapshot_displays() -> u32 = "bs_snapshot_displays";
+    fn get_snapshot_display(index: u32, mut out: Rect) -> i32 = "bs_get_snapshot_display";
+    fn get_front_window_frame(mut out: Rect) -> i32 = "bs_get_front_window_frame";
+    fn set_front_window_frame(x: f64, y: f64, w: f64, h: f64) -> i32 = "bs_set_front_window_frame";
+    fn close_and_mission_control() -> i32 = "bs_close_and_mission_control";
+    fn register_hotkey(id: u32, keycode: u32, mods: u32) -> i32 = "bs_register_hotkey";
+    fn unregister_all_hotkeys() = "bs_unregister_all_hotkeys";
+    fn wait_next_hotkey() -> u32 = "bs_wait_next_hotkey";
+}
+
+priv fn usage_text() -> str {
+    "Usage:\n  bloodsnap [--config PATH]\n  bloodsnap --action ACTION\n  bloodsnap --list [--config PATH]\n  bloodsnap --check-access [--prompt]\n  bloodsnap --help\n"
+}
+
+priv fn next_flag_value(args: Vec<str>, idx: u64, flag: str) -> str needs { std.sys.Stdio } fails { std.Malformed } {
+    if idx + 1u64 >= args.len() {
+        std.sys.Stdio.eprintln("Missing value for ${flag}")
+        fail std.Malformed { at: 0u64 }
+    }
+    let val = args[idx + 1u64]
+    if val.starts_with("--") {
+        std.sys.Stdio.eprintln("Missing value for ${flag} (got flag ${val})")
+        fail std.Malformed { at: 0u64 }
+    }
+    val.clone()
+}
+
+priv fn read_displays() -> Vec<Rect> needs { MacSnap } {
+    let count = MacSnap.snapshot_displays()
+    let out = Vec.with_capacity<Rect>(count.to_u64())
+    let i: u32 = 0u32
+    while i < count {
+        let r = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        if MacSnap.get_snapshot_display(i, mut r) == 0 {
+            out.push(r)
+        }
+        i += 1u32
+    }
+    out
+}
+
+priv fn execute_action(action: Action) -> i32 needs { MacSnap } {
+    if action == Action.CloseAndMissionControl {
+        return MacSnap.close_and_mission_control()
+    }
+    let displays = read_displays()
+    if displays.is_empty() {
+        return -10
+    }
+    let cur = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let rc = MacSnap.get_front_window_frame(mut cur)
+    if rc != 0 {
+        return rc
+    }
+    match plan_action(action, displays, cur) {
+        .Some(target) => MacSnap.set_front_window_frame(target.x, target.y, target.w, target.h),
+        .None => 0,
+    }
+}
+
+priv fn lookup_binding_action(bindings: Vec<Binding>, id: u32) -> Option<Action> {
+    let i: u64 = 0
+    while i < bindings.len() {
+        if bindings[i].id == id {
+            return .Some(bindings[i].action)
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn run_daemon(bindings: Vec<Binding>, cfg_path: str) -> u8 needs { MacSnap, std.sys.Stdio } {
+    let init_rc = MacSnap.init()
+    if init_rc != 0 {
+        std.sys.Stdio.eprintln("bloodsnap: failed to initialize macOS event handler (status=${init_rc})")
+        return 1u8
+    }
+    let registered: u64 = 0
+    let i: u64 = 0
+    while i < bindings.len() {
+        let b = bindings[i]
+        let rc = MacSnap.register_hotkey(b.id, b.keycode, b.mods)
+        if rc == 0 {
+            registered += 1
+        } else {
+            std.sys.Stdio.eprintln("bloodsnap: hotkey conflict for ${b.spec} (${b.action_name}), status=${rc}")
+        }
+        i += 1
+    }
+    if registered == 0u64 {
+        std.sys.Stdio.eprintln("bloodsnap: no hotkeys could be registered")
+        return 1u8
+    }
+    let trusted = MacSnap.is_trusted(0u32) != 0u32
+    let trust_str = if trusted { "trusted" } else { "not_trusted" }
+    std.sys.Stdio.eprintln("bloodsnap: ready (${registered}/${bindings.len()} hotkeys, accessibility=${trust_str}, config=${cfg_path})")
+
+    let warned_untrusted = false
+    while true {
+        let id = MacSnap.wait_next_hotkey()
+        if id == 0u32 {
+            break
+        }
+        if MacSnap.is_trusted(0u32) == 0u32 {
+            if !warned_untrusted {
+                let _ = MacSnap.is_trusted(1u32)
+                std.sys.Stdio.eprintln("bloodsnap: Accessibility permission not granted; enable BloodSnap in System Settings -> Privacy & Security -> Accessibility")
+                warned_untrusted = true
+            }
+            continue
+        }
+        warned_untrusted = false
+        if lookup_binding_action(bindings, id) is .Some(action) {
+            let _ = execute_action(action)
+        }
+    }
+    MacSnap.unregister_all_hotkeys()
+    0u8
+}
+
+pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, MacSnap } {
+    let has_config = false
+    let config_path = ""
+    let has_action = false
+    let action_arg = ""
+    let list_mode = false
+    let check_access = false
+    let prompt_access = false
+
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = args[i]
+        if flag == "--help" || flag == "-h" {
+            let _ = try { std.sys.Stdio.write_out(usage_text())? } catch { std.sys.IoError { .. } => return 1u8 }
+            return 0u8
+        } else if flag == "--config" {
+            config_path = try { next_flag_value(args, i, "--config")? } catch { std.Malformed { .. } => return 2u8 }
+            has_config = true
+            i += 2
+        } else if flag == "--action" {
+            action_arg = try { next_flag_value(args, i, "--action")? } catch { std.Malformed { .. } => return 2u8 }
+            has_action = true
+            i += 2
+        } else if flag == "--list" {
+            list_mode = true
+            i += 1
+        } else if flag == "--check-access" {
+            check_access = true
+            i += 1
+        } else if flag == "--prompt" {
+            prompt_access = true
+            i += 1
+        } else {
+            std.sys.Stdio.eprintln("Unknown argument: ${flag}")
+            return 2u8
+        }
+    }
+
+    let mode_count: u8 = (if has_action { 1u8 } else { 0u8 }) + (if list_mode { 1u8 } else { 0u8 }) + (if check_access { 1u8 } else { 0u8 })
+    if mode_count > 1u8 {
+        std.sys.Stdio.eprintln("--action, --list, and --check-access are mutually exclusive")
+        return 2u8
+    }
+    if prompt_access && !check_access {
+        std.sys.Stdio.eprintln("--prompt can only be used with --check-access")
+        return 2u8
+    }
+
+    if check_access {
+        if prompt_access {
+            let _ = MacSnap.init()
+        }
+        let trusted = MacSnap.is_trusted(if prompt_access { 1u32 } else { 0u32 }) != 0u32
+        let msg = if trusted { "trusted\n" } else { "not_trusted\n" }
+        let _ = try { std.sys.Stdio.write_out(msg)? } catch { std.sys.IoError { .. } => return 1u8 }
+        return if trusted { 0u8 } else { 1u8 }
+    }
+
+    if has_action {
+        let action = match parse_action_name(action_arg) {
+            .Some(a) => a,
+            .None => {
+                std.sys.Stdio.eprintln("Unknown action: ${action_arg}")
+                return 2u8
+            }
+        }
+        let _ = MacSnap.init()
+        if MacSnap.is_trusted(0u32) == 0u32 {
+            std.sys.Stdio.eprintln("bloodsnap: Accessibility permission not granted")
+            return 1u8
+        }
+        let rc = execute_action(action)
+        if rc != 0 {
+            std.sys.Stdio.eprintln("bloodsnap: action '${action_arg}' failed (status=${rc})")
+            return 1u8
+        }
+        return 0u8
+    }
+
+    let eff_path = if has_config { config_path.clone() } else { default_config_path(home) }
+    if eff_path.is_empty() {
+        std.sys.Stdio.eprintln("No config path available; pass --config PATH")
+        return 2u8
+    }
+    let allow_seed = !has_config
+    let bindings = try {
+        load_or_seed_config(eff_path, allow_seed)?
+    } catch {
+        ConfigError.Io { message } => {
+            std.sys.Stdio.eprintln(message)
+            return 1u8
+        }
+        ConfigError.Invalid { message } => {
+            std.sys.Stdio.eprintln(message)
+            return 2u8
+        }
+    }
+
+    if list_mode {
+        let out = std.bytes.Bytes.with_capacity(512)
+        let j: u64 = 0
+        while j < bindings.len() {
+            let b = bindings[j]
+            out.push_str(b.spec)
+            out.push_str("\t")
+            out.push_str(b.action_name)
+            out.push_str("\n")
+            j += 1
+        }
+        let _ = try { std.sys.Stdio.write_out(out.view_of())? } catch { std.sys.IoError { .. } => return 1u8 }
+        return 0u8
+    }
+
+    run_daemon(bindings, eff_path)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, MacSnap } {
+        let args = std.os.args()
+        let home = std.sys.Env.var("HOME") ?? ""
+        run(args, home)
+    }
+}

@@ -1,0 +1,15 @@
+Package {
+    name: "bloodsnap",
+    entry: "bloodsnap.main",
+    ffi: Ffi {
+        symbols: ["bs_*"],
+        common: Link {
+            include_dirs: ["."],
+        },
+        macos: Link {
+            c_sources: ["mac/bloodsnap_mac.m"],
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"],
+            frameworks: ["AppKit", "ApplicationServices", "Carbon", "Foundation"],
+        },
+    },
+}

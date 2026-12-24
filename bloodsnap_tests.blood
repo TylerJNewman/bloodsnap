@@ -1,0 +1,156 @@
+namespace bloodsnap
+
+test "compute_frame tiles halves quarters and thirds cleanly on odd dimensions" {
+    let screen = Rect { x: 0.0, y: 25.0, w: 1511.0, h: 957.0 }
+    let cur = Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 }
+
+    let lh = compute_frame(Action.LeftHalf, screen, cur)
+    let rh = compute_frame(Action.RightHalf, screen, cur)
+    assert lh.x == 0.0
+    assert lh.y == 25.0
+    assert lh.w == 755.0
+    assert lh.h == 957.0
+    assert rh.x == 755.0
+    assert rh.w == 756.0
+    assert lh.w + rh.w == screen.w
+
+    let th = compute_frame(Action.TopHalf, screen, cur)
+    let bh = compute_frame(Action.BottomHalf, screen, cur)
+    assert th.y == 25.0
+    assert th.h == 478.0
+    assert bh.y == 503.0
+    assert bh.h == 479.0
+    assert th.h + bh.h == screen.h
+
+    let tl = compute_frame(Action.TopLeft, screen, cur)
+    let br = compute_frame(Action.BottomRight, screen, cur)
+    assert tl.x == 0.0 && tl.y == 25.0 && tl.w == 755.0 && tl.h == 478.0
+    assert br.x == 755.0 && br.y == 503.0 && br.w == 756.0 && br.h == 479.0
+
+    let t1 = compute_frame(Action.LeftThird, screen, cur)
+    let t2 = compute_frame(Action.CenterThird, screen, cur)
+    let t3 = compute_frame(Action.RightThird, screen, cur)
+    assert t1.x == 0.0
+    assert t2.x == t1.x + t1.w
+    assert t3.x == t2.x + t2.w
+    assert t1.w + t2.w + t3.w == screen.w
+
+    let f23 = compute_frame(Action.FirstTwoThirds, screen, cur)
+    let l23 = compute_frame(Action.LastTwoThirds, screen, cur)
+    assert f23.x == 0.0 && f23.w == t1.w + t2.w
+    assert l23.x == t1.w && l23.w == t2.w + t3.w
+
+    let mx = compute_frame(Action.Maximize, screen, cur)
+    assert mx.x == 0.0 && mx.y == 25.0 && mx.w == 1511.0 && mx.h == 957.0
+}
+
+test "compute_frame centers and clamps oversized windows" {
+    let screen = Rect { x: 0.0, y: 25.0, w: 1440.0, h: 900.0 }
+    let small = Rect { x: 10.0, y: 30.0, w: 600.0, h: 400.0 }
+    let c1 = compute_frame(Action.Center, screen, small)
+    assert c1.x == 420.0
+    assert c1.y == 275.0
+    assert c1.w == 600.0
+    assert c1.h == 400.0
+
+    let huge = Rect { x: 0.0, y: 0.0, w: 3000.0, h: 2000.0 }
+    let c2 = compute_frame(Action.Center, screen, huge)
+    assert c2.x == 0.0
+    assert c2.y == 25.0
+    assert c2.w == 1440.0
+    assert c2.h == 900.0
+}
+
+test "multi display detection and transfer handle negative secondary coordinates" {
+    let displays = Vec.new<Rect>()
+    displays.push(Rect { x: 0.0, y: 25.0, w: 1512.0, h: 957.0 })
+    displays.push(Rect { x: -2560.0, y: 0.0, w: 2560.0, h: 1415.0 })
+
+    let win_on_left = Rect { x: -2560.0, y: 0.0, w: 1280.0, h: 1415.0 }
+    assert find_display_index(displays, win_on_left) == 1u64
+
+    let snap_left_on_ext = plan_action(Action.RightHalf, displays, win_on_left)
+    assert snap_left_on_ext is .Some(_)
+    if snap_left_on_ext is .Some(r) {
+        assert r.x == -1280.0
+        assert r.w == 1280.0
+        assert r.h == 1415.0
+    }
+
+    let moved = plan_action(Action.NextDisplay, displays, win_on_left)
+    assert moved is .Some(_)
+    if moved is .Some(r) {
+        assert r.x >= 0.0
+        assert r.y >= 25.0
+        assert r.x + r.w <= 1512.0
+        assert r.y + r.h <= 982.0
+    }
+
+    let max_on_primary = Rect { x: 0.0, y: 25.0, w: 1512.0, h: 957.0 }
+    let moved_max = plan_action(Action.PrevDisplay, displays, max_on_primary)
+    if moved_max is .Some(r) {
+        assert r.x == -2560.0
+        assert r.y == 0.0
+        assert r.w == 2560.0
+        assert r.h == 1415.0
+    } else {
+        assert false
+    }
+}
+
+test "parse_hotkey decodes modifiers and ANSI keycodes and rejects bad specs" {
+    let z = parse_hotkey("cmd+opt+z")?
+    assert z.keycode == 6u32
+    assert z.mods == (256u32 | 2048u32)
+
+    let x = parse_hotkey("CMD+Option+X")?
+    assert x.keycode == 7u32
+    assert x.mods == (256u32 | 2048u32)
+
+    let next_d = parse_hotkey("ctrl+opt+cmd+right")?
+    assert next_d.keycode == 124u32
+    assert next_d.mods == (4096u32 | 2048u32 | 256u32)
+
+    let bare = try parse_hotkey("z")
+    assert bare.is_err()
+
+    let no_key = try parse_hotkey("cmd+opt")
+    assert no_key.is_err()
+
+    let unknown = try parse_hotkey("cmd+opt+boguskey")
+    assert unknown.is_err()
+}
+
+test "default config parses cleanly and seeds without overwriting existing files" {
+    provide { std.sys.MemFs } {
+        let path = "/home/.config/bloodsnap/keys.tsv"
+        let bindings = load_or_seed_config(path, true)?
+        assert bindings.len() == 21u64
+        assert bindings[0].spec == "cmd+opt+z"
+        assert bindings[0].action == Action.LeftHalf
+        assert bindings[1].spec == "cmd+opt+x"
+        assert bindings[1].action == Action.RightHalf
+
+        let seeded = std.sys.Fs.read_text(path)?
+        assert seeded == default_config_tsv()
+
+        let custom = "cmd+opt+z\tleft_half\ncmd+opt+x\tright_half\n"
+        std.sys.Fs.write(path, std.bytes.of_str(custom))?
+        let reloaded = load_or_seed_config(path, true)?
+        assert reloaded.len() == 2u64
+    }
+}
+
+test "parse_config rejects duplicate hotkeys and malformed lines" {
+    let dup = "cmd+opt+z\tleft_half\ncmd+alt+z\tright_half\n"
+    let r1 = try parse_config(dup)
+    assert r1.is_err()
+
+    let bad_action = "cmd+opt+z\tteleport_window\n"
+    let r2 = try parse_config(bad_action)
+    assert r2.is_err()
+
+    let bad_cols = "cmd+opt+z left_half\n"
+    let r3 = try parse_config(bad_cols)
+    assert r3.is_err()
+}

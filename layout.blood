@@ -1,0 +1,227 @@
+namespace bloodsnap
+
+@repr(C) @derive(Copy)
+pub struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+@derive(Copy, Eq)
+pub enum Action {
+    LeftHalf,
+    RightHalf,
+    TopHalf,
+    BottomHalf,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    LeftThird,
+    CenterThird,
+    RightThird,
+    FirstTwoThirds,
+    LastTwoThirds,
+    CenterTwoThirds,
+    Maximize,
+    AlmostMaximize,
+    Center,
+    NextDisplay,
+    PrevDisplay,
+    CloseAndMissionControl,
+}
+
+pub fn floor_f64(v: f64) -> f64 {
+    let i = v.to_i64()
+    let fi = i.to_f64()
+    if v < fi { (i - 1).to_f64() } else { fi }
+}
+
+pub fn round_f64(v: f64) -> f64 {
+    floor_f64(v + 0.5)
+}
+
+priv fn abs_f64(v: f64) -> f64 {
+    if v < 0.0 { 0.0 - v } else { v }
+}
+
+priv fn min_f64(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+priv fn max_f64(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+priv fn clamp_f64(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn compute_frame(action: Action, s: Rect, current: Rect) -> Rect {
+    let lw = floor_f64(s.w / 2.0)
+    let rw = s.w - lw
+    let th = floor_f64(s.h / 2.0)
+    let bh = s.h - th
+    let t1 = floor_f64(s.w / 3.0)
+    let t2 = floor_f64((s.w * 2.0) / 3.0)
+    match action {
+        Action.LeftHalf => Rect { x: s.x, y: s.y, w: lw, h: s.h },
+        Action.RightHalf => Rect { x: s.x + lw, y: s.y, w: rw, h: s.h },
+        Action.TopHalf => Rect { x: s.x, y: s.y, w: s.w, h: th },
+        Action.BottomHalf => Rect { x: s.x, y: s.y + th, w: s.w, h: bh },
+        Action.TopLeft => Rect { x: s.x, y: s.y, w: lw, h: th },
+        Action.TopRight => Rect { x: s.x + lw, y: s.y, w: rw, h: th },
+        Action.BottomLeft => Rect { x: s.x, y: s.y + th, w: lw, h: bh },
+        Action.BottomRight => Rect { x: s.x + lw, y: s.y + th, w: rw, h: bh },
+        Action.LeftThird => Rect { x: s.x, y: s.y, w: t1, h: s.h },
+        Action.CenterThird => Rect { x: s.x + t1, y: s.y, w: t2 - t1, h: s.h },
+        Action.RightThird => Rect { x: s.x + t2, y: s.y, w: s.w - t2, h: s.h },
+        Action.FirstTwoThirds => Rect { x: s.x, y: s.y, w: t2, h: s.h },
+        Action.LastTwoThirds => Rect { x: s.x + t1, y: s.y, w: s.w - t1, h: s.h },
+        Action.CenterTwoThirds => Rect { x: s.x + floor_f64((s.w - t2) / 2.0), y: s.y, w: t2, h: s.h },
+        Action.Maximize => Rect { x: s.x, y: s.y, w: s.w, h: s.h },
+        Action.AlmostMaximize => {
+            let aw = floor_f64(s.w * 0.9)
+            let ah = floor_f64(s.h * 0.9)
+            Rect {
+                x: s.x + floor_f64((s.w - aw) / 2.0),
+                y: s.y + floor_f64((s.h - ah) / 2.0),
+                w: aw,
+                h: ah,
+            }
+        }
+        Action.Center => {
+            let cw = if current.w > 0.0 { min_f64(current.w, s.w) } else { floor_f64(s.w * 0.7) }
+            let ch = if current.h > 0.0 { min_f64(current.h, s.h) } else { floor_f64(s.h * 0.75) }
+            Rect {
+                x: s.x + floor_f64((s.w - cw) / 2.0),
+                y: s.y + floor_f64((s.h - ch) / 2.0),
+                w: cw,
+                h: ch,
+            }
+        }
+        Action.NextDisplay => current,
+        Action.PrevDisplay => current,
+        Action.CloseAndMissionControl => current,
+    }
+}
+
+priv fn point_in_rect(px: f64, py: f64, r: Rect) -> bool {
+    px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h
+}
+
+priv fn intersection_area(a: Rect, b: Rect) -> f64 {
+    let x1 = max_f64(a.x, b.x)
+    let y1 = max_f64(a.y, b.y)
+    let x2 = min_f64(a.x + a.w, b.x + b.w)
+    let y2 = min_f64(a.y + a.h, b.y + b.h)
+    let iw = x2 - x1
+    let ih = y2 - y1
+    if iw > 0.0 && ih > 0.0 { iw * ih } else { 0.0 }
+}
+
+pub fn find_display_index(displays: Vec<Rect>, win: Rect) -> u64 {
+    let n = displays.len()
+    if n <= 1u64 {
+        return 0u64
+    }
+    let cx = win.x + win.w / 2.0
+    let cy = win.y + win.h / 2.0
+    let i: u64 = 0
+    while i < n {
+        if point_in_rect(cx, cy, displays[i]) {
+            return i
+        }
+        i += 1
+    }
+    let best_area: f64 = 0.0
+    let best_idx: u64 = 0
+    let found_overlap = false
+    i = 0
+    while i < n {
+        let area = intersection_area(win, displays[i])
+        if area > best_area {
+            best_area = area
+            best_idx = i
+            found_overlap = true
+        }
+        i += 1
+    }
+    if found_overlap {
+        return best_idx
+    }
+    let best_dist: f64 = -1.0
+    best_idx = 0
+    i = 0
+    while i < n {
+        let d = displays[i]
+        let dx = cx - (d.x + d.w / 2.0)
+        let dy = cy - (d.y + d.h / 2.0)
+        let dist = dx * dx + dy * dy
+        if best_dist < 0.0 || dist < best_dist {
+            best_dist = dist
+            best_idx = i
+        }
+        i += 1
+    }
+    best_idx
+}
+
+pub fn next_display_index(cur: u64, count: u64, forward: bool) -> u64 {
+    if count <= 1u64 {
+        return 0u64
+    }
+    if forward {
+        (cur + 1u64) % count
+    } else {
+        (cur + count - 1u64) % count
+    }
+}
+
+pub fn transfer_frame(win: Rect, src: Rect, dst: Rect) -> Rect {
+    if src.w <= 0.0 || src.h <= 0.0 {
+        return Rect { x: dst.x, y: dst.y, w: dst.w, h: dst.h }
+    }
+    if abs_f64(win.w - src.w) <= 8.0 && abs_f64(win.h - src.h) <= 8.0 {
+        return Rect { x: dst.x, y: dst.y, w: dst.w, h: dst.h }
+    }
+    let min_w = min_f64(200.0, dst.w)
+    let min_h = min_f64(150.0, dst.h)
+    let nw = clamp_f64(round_f64(win.w * (dst.w / src.w)), min_w, dst.w)
+    let nh = clamp_f64(round_f64(win.h * (dst.h / src.h)), min_h, dst.h)
+    let rx = (win.x - src.x) / src.w
+    let ry = (win.y - src.y) / src.h
+    let nx = clamp_f64(round_f64(dst.x + rx * dst.w), dst.x, dst.x + dst.w - nw)
+    let ny = clamp_f64(round_f64(dst.y + ry * dst.h), dst.y, dst.y + dst.h - nh)
+    Rect { x: nx, y: ny, w: nw, h: nh }
+}
+
+pub fn plan_action(action: Action, displays: Vec<Rect>, current: Rect) -> Option<Rect> {
+    if displays.is_empty() {
+        return .None
+    }
+    match action {
+        Action.CloseAndMissionControl => .None,
+        Action.NextDisplay => {
+            if displays.len() <= 1u64 {
+                return .None
+            }
+            let src_idx = find_display_index(displays, current)
+            let dst_idx = next_display_index(src_idx, displays.len(), true)
+            .Some(transfer_frame(current, displays[src_idx], displays[dst_idx]))
+        }
+        Action.PrevDisplay => {
+            if displays.len() <= 1u64 {
+                return .None
+            }
+            let src_idx = find_display_index(displays, current)
+            let dst_idx = next_display_index(src_idx, displays.len(), false)
+            .Some(transfer_frame(current, displays[src_idx], displays[dst_idx]))
+        }
+        _ => {
+            let idx = find_display_index(displays, current)
+            .Some(compute_frame(action, displays[idx], current))
+        }
+    }
+}
