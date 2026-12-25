@@ -154,3 +154,64 @@ test "parse_config rejects duplicate hotkeys and malformed lines" {
     let r3 = try parse_config(bad_cols)
     assert r3.is_err()
 }
+
+priv fn random_display(mut random: std.Tape) -> Rect {
+    Rect {
+        x: random.pick(8000).to_f64() - 4000.0,
+        y: random.pick(4000).to_f64() - 2000.0,
+        w: (random.pick(5000) + 640).to_f64(),
+        h: (random.pick(3000) + 480).to_f64(),
+    }
+}
+
+priv fn random_window(mut random: std.Tape) -> Rect {
+    Rect {
+        x: random.pick(12000).to_f64() - 6000.0,
+        y: random.pick(6000).to_f64() - 3000.0,
+        w: (random.pick(7000) + 1).to_f64(),
+        h: (random.pick(4000) + 1).to_f64(),
+    }
+}
+
+priv fn fits_inside(r: Rect, s: Rect) -> bool {
+    r.w > 0.0 && r.h > 0.0 && r.x >= s.x && r.y >= s.y && r.x + r.w <= s.x + s.w && r.y + r.h <= s.y + s.h
+}
+
+test "every layout stays on screen and splits leave no gap" (seed: u64, mut random: std.Tape) {
+    let screen = random_display(mut random)
+    let cur = random_window(mut random)
+    let actions = [
+        Action.LeftHalf, Action.RightHalf, Action.TopHalf, Action.BottomHalf,
+        Action.TopLeft, Action.TopRight, Action.BottomLeft, Action.BottomRight,
+        Action.LeftThird, Action.CenterThird, Action.RightThird,
+        Action.FirstTwoThirds, Action.LastTwoThirds, Action.CenterTwoThirds,
+        Action.Maximize, Action.AlmostMaximize, Action.Center,
+    ]
+    for i in 0..actions.len() {
+        assert fits_inside(compute_frame(actions[i], screen, cur), screen)
+    }
+
+    let left = compute_frame(Action.LeftHalf, screen, cur)
+    let right = compute_frame(Action.RightHalf, screen, cur)
+    assert left.x + left.w == right.x
+    assert right.x + right.w == screen.x + screen.w
+
+    let top = compute_frame(Action.TopHalf, screen, cur)
+    let bottom = compute_frame(Action.BottomHalf, screen, cur)
+    assert top.y + top.h == bottom.y
+    assert bottom.y + bottom.h == screen.y + screen.h
+
+    let t1 = compute_frame(Action.LeftThird, screen, cur)
+    let t2 = compute_frame(Action.CenterThird, screen, cur)
+    let t3 = compute_frame(Action.RightThird, screen, cur)
+    assert t1.x + t1.w == t2.x
+    assert t2.x + t2.w == t3.x
+    assert t3.x + t3.w == screen.x + screen.w
+}
+
+test "moving any window between displays keeps it on the target" (seed: u64, mut random: std.Tape) {
+    let src = random_display(mut random)
+    let dst = random_display(mut random)
+    let win = random_window(mut random)
+    assert fits_inside(transfer_frame(win, src, dst), dst)
+}
