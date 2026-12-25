@@ -26,6 +26,7 @@ enum {
     BS_MAX_HOTKEYS = 256,
 };
 
+static const float BS_AX_TIMEOUT_SECONDS = 0.5f;
 static bs_rect_t g_displays[BS_MAX_DISPLAYS];
 static uint32_t g_display_count = 0;
 
@@ -182,6 +183,7 @@ static int bs_copy_front_app_and_window(AXUIElementRef *out_app, AXUIElementRef 
         if (app == NULL) {
             return -2;
         }
+        AXUIElementSetMessagingTimeout(app, BS_AX_TIMEOUT_SECONDS);
         CFTypeRef win_ref = NULL;
         AXError err = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &win_ref);
         if (err != kAXErrorSuccess || win_ref == NULL || CFGetTypeID(win_ref) != AXUIElementGetTypeID()) {
@@ -198,6 +200,7 @@ static int bs_copy_front_app_and_window(AXUIElementRef *out_app, AXUIElementRef 
                 return (err != kAXErrorSuccess) ? (int)err : -3;
             }
         }
+        AXUIElementSetMessagingTimeout((AXUIElementRef)win_ref, BS_AX_TIMEOUT_SECONDS);
         *out_app = app;
         *out_win = (AXUIElementRef)win_ref;
         return 0;
@@ -277,9 +280,8 @@ int32_t bs_set_front_window_frame(double x, double y, double w, double h) {
     if (AXUIElementCopyAttributeValue(app, CFSTR("AXEnhancedUserInterface"), &enhanced_val) == kAXErrorSuccess &&
         enhanced_val != NULL) {
         if (enhanced_val == kCFBooleanTrue) {
-            if (AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), kCFBooleanFalse) == kAXErrorSuccess) {
-                restore_enhanced = 1;
-            }
+            AXError off = AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), kCFBooleanFalse);
+            restore_enhanced = (off == kAXErrorSuccess || off == kAXErrorCannotComplete);
         }
         CFRelease(enhanced_val);
     }
