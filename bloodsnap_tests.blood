@@ -217,3 +217,53 @@ test "moving any window between displays keeps it on the target" (seed: u64, mut
     let win = random_window(mut random)
     assert fits_inside(transfer_frame(win, src, dst), dst)
 }
+
+priv fn three_displays() -> Vec<Rect> {
+    let displays = Vec.new<Rect>()
+    displays.push(Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 })
+    displays.push(Rect { x: 1000.0, y: 0.0, w: 2000.0, h: 1600.0 })
+    displays.push(Rect { x: 3000.0, y: 0.0, w: 1000.0, h: 800.0 })
+    displays
+}
+
+priv fn same_rect(a: Rect, b: Rect) -> bool {
+    a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h
+}
+
+test "moving a window to another display keeps its relative position and size" {
+    let displays = three_displays()
+    let small = Rect { x: 100.0, y: 80.0, w: 500.0, h: 400.0 }
+    let large = Rect { x: 1200.0, y: 160.0, w: 1000.0, h: 800.0 }
+    assert same_rect(transfer_frame(small, displays[0], displays[1]), large)
+    assert same_rect(transfer_frame(large, displays[1], displays[0]), small)
+}
+
+test "next and previous display go opposite ways and wrap around" {
+    let displays = three_displays()
+    let first = Rect { x: 100.0, y: 80.0, w: 500.0, h: 400.0 }
+    let second = Rect { x: 1200.0, y: 160.0, w: 1000.0, h: 800.0 }
+    let third = Rect { x: 3100.0, y: 80.0, w: 500.0, h: 400.0 }
+    let from = [first, second, third]
+    let next = [second, third, first]
+    let prev = [third, first, second]
+    for i in 0..from.len() {
+        if plan_action(Action.NextDisplay, displays, from[i]) is .Some(r) {
+            assert same_rect(r, next[i])
+        } else {
+            assert false
+        }
+        if plan_action(Action.PrevDisplay, displays, from[i]) is .Some(r) {
+            assert same_rect(r, prev[i])
+        } else {
+            assert false
+        }
+    }
+}
+
+test "a window centered between displays belongs to the one it overlaps most" {
+    let displays = Vec.new<Rect>()
+    displays.push(Rect { x: 0.0, y: 0.0, w: 1000.0, h: 800.0 })
+    displays.push(Rect { x: 1200.0, y: 0.0, w: 3000.0, h: 2000.0 })
+    assert find_display_index(displays, Rect { x: 850.0, y: 100.0, w: 600.0, h: 400.0 }) == 1u64
+    assert find_display_index(displays, Rect { x: 750.0, y: 100.0, w: 600.0, h: 400.0 }) == 0u64
+}
