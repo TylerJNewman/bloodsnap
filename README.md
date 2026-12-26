@@ -6,6 +6,10 @@
 
 Ultra-lean standalone macOS window-snapping daemon written in [Blood](https://github.com/anomalyco/blood) (`0.0.22`) with a minimal Objective-C shim for Accessibility (`AXUIElement`) and global Carbon hotkeys.
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Animated illustration: BloodSnap hotkeys snap two windows to the left half, right half, first two thirds and right third, then maximize one" width="800" />
+</p>
+
 - **Tiny footprint:** `232 KB` stripped Apple Silicon binary, `0.0%` idle CPU (sleeps in the native event loop with zero polling), `~6.8 MB` physical memory footprint (`footprint`).
 - **Invisible by design:** no Dock icon, no menu bar icon, no Electron, no telemetry, local-only plaintext config at `~/.config/bloodsnap/keys.tsv`.
 - **Launcher-independent:** runs cleanly alongside Spotlight, Raycast, Floe, or [BloodCast](https://github.com/TylerJNewman/bloodcast).
