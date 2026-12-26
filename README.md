@@ -56,7 +56,7 @@ Or build and test the CLI binary without installing the LaunchAgent:
 |---|---|
 | `cmd+opt+z` | `left_half` |
 | `cmd+opt+x` | `right_half` |
-| `cmd+opt+return` | `maximize` |
+| `cmd+opt+return` / `ctrl+opt+cmd+m` | `maximize` |
 | `ctrl+opt+left` / `right` / `up` / `down` | `left_half` / `right_half` / `top_half` / `bottom_half` |
 | `ctrl+opt+return` | `maximize` |
 | `ctrl+opt+c` | `center` |

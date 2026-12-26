@@ -125,11 +125,13 @@ test "default config parses cleanly and seeds without overwriting existing files
     provide { std.sys.MemFs } {
         let path = "/home/.config/bloodsnap/keys.tsv"
         let bindings = load_or_seed_config(path, true)?
-        assert bindings.len() == 21u64
+        assert bindings.len() == 22u64
         assert bindings[0].spec == "cmd+opt+z"
         assert bindings[0].action == Action.LeftHalf
         assert bindings[1].spec == "cmd+opt+x"
         assert bindings[1].action == Action.RightHalf
+        assert bindings[3].spec == "ctrl+opt+cmd+m"
+        assert bindings[3].action == Action.Maximize
 
         let seeded = std.sys.Fs.read_text(path)?
         assert seeded == default_config_tsv()

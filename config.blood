@@ -228,7 +228,7 @@ pub fn parse_hotkey(spec: str) -> ParsedHotkey fails { ConfigError } {
 }
 
 pub fn default_config_tsv() -> str {
-    "# bloodsnap keybindings (format: hotkey<TAB>action)\n# Reload after editing: launchctl kickstart -k gui/$(id -u)/com.bloodsnap.agent\ncmd+opt+z\tleft_half\ncmd+opt+x\tright_half\ncmd+opt+return\tmaximize\nctrl+opt+left\tleft_half\nctrl+opt+right\tright_half\nctrl+opt+up\ttop_half\nctrl+opt+down\tbottom_half\nctrl+opt+return\tmaximize\nctrl+opt+c\tcenter\nctrl+opt+d\tleft_third\nctrl+opt+f\tcenter_third\nctrl+opt+g\tright_third\nctrl+opt+e\tfirst_two_thirds\nctrl+opt+t\tlast_two_thirds\nctrl+opt+u\ttop_left\nctrl+opt+i\ttop_right\nctrl+opt+j\tbottom_left\nctrl+opt+k\tbottom_right\nctrl+opt+cmd+right\tnext_display\nctrl+opt+cmd+left\tprev_display\nctrl+opt+w\tclose_and_mission_control\n"
+    "# bloodsnap keybindings (format: hotkey<TAB>action)\n# Reload after editing: launchctl kickstart -k gui/$(id -u)/com.bloodsnap.agent\ncmd+opt+z\tleft_half\ncmd+opt+x\tright_half\ncmd+opt+return\tmaximize\nctrl+opt+cmd+m\tmaximize\nctrl+opt+left\tleft_half\nctrl+opt+right\tright_half\nctrl+opt+up\ttop_half\nctrl+opt+down\tbottom_half\nctrl+opt+return\tmaximize\nctrl+opt+c\tcenter\nctrl+opt+d\tleft_third\nctrl+opt+f\tcenter_third\nctrl+opt+g\tright_third\nctrl+opt+e\tfirst_two_thirds\nctrl+opt+t\tlast_two_thirds\nctrl+opt+u\ttop_left\nctrl+opt+i\ttop_right\nctrl+opt+j\tbottom_left\nctrl+opt+k\tbottom_right\nctrl+opt+cmd+right\tnext_display\nctrl+opt+cmd+left\tprev_display\nctrl+opt+w\tclose_and_mission_control\n"
 }
 
 pub fn parse_config(text: str) -> Vec<Binding> fails { ConfigError } {
