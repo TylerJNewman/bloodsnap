@@ -89,6 +89,20 @@ bloodsnap --check-access --prompt # Ask macOS to show Accessibility prompt
 bloodsnap --config /path/keys.tsv # Use a custom keybinding file
 ```
 
+`--action` prints the reason when a snap fails and exits with one of these codes:
+
+| Code | Meaning |
+|---|---|
+| `0` | The window moved. One larger than the display lines up with its top left corner |
+| `1` | macOS refused for another reason |
+| `2` | Bad arguments |
+| `3` | Accessibility permission is missing |
+| `4` | The window is full screen |
+| `5` | No window to move |
+| `6` | Only one display, so `next_display` and `prev_display` have nowhere to go |
+| `7` | The app did not respond or did not share its window frame |
+| `8` | The window was told to move, but part of it is off screen or its position could not be checked |
+
 ## Notes & Uninstall
 
 - **Signing:** prebuilt releases are ad-hoc signed (not Apple-notarized). `install.sh` re-signs `~/Applications/BloodSnap.app` locally on your machine.

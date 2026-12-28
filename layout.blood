@@ -237,6 +237,27 @@ pub fn pull_on_screen(win: Rect, screen: Rect) -> Option<Rect> {
     .Some(Rect { x: x, y: y, w: win.w, h: win.h })
 }
 
+// Outcomes decided here, numbered to stay clear of the macOS shim's -1 to -10.
+pub const ONE_DISPLAY: i32 = -20
+pub const NOT_CONFIRMED: i32 = -21
+pub const OFF_SCREEN: i32 = -22
+
+pub const EXIT_NO_PERMISSION: u8 = 3u8
+
+/// Exit code for --action, so a script can tell failures apart. 2 is bad usage.
+pub fn exit_code(status: i32) -> u8 {
+    match status {
+        0 => 0u8,
+        -25211 => EXIT_NO_PERMISSION,
+        -6 => 4u8,
+        -1 | -2 | -3 | -25202 | -25205 | -25212 => 5u8,
+        ONE_DISPLAY => 6u8,
+        -4 | -5 | -25204 => 7u8,
+        NOT_CONFIRMED | OFF_SCREEN => 8u8,
+        _ => 1u8,
+    }
+}
+
 /// Explains a status from the macOS shim. Codes below -25000 are AXError values.
 pub fn failure_reason(status: i32) -> str {
     match status {
@@ -245,6 +266,9 @@ pub fn failure_reason(status: i32) -> str {
         -4 | -5 => "the app did not share its window position and size",
         -6 => "the window is full screen",
         -10 => "no display was found",
+        ONE_DISPLAY => "there is only one display",
+        NOT_CONFIRMED => "the window was told to move, but BloodSnap could not check where it landed",
+        OFF_SCREEN => "part of the window is still off the screen",
         -25202 => "the window closed",
         -25204 => "the app did not respond in time",
         -25211 => "Accessibility permission is off for BloodSnap",

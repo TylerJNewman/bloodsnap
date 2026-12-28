@@ -309,3 +309,25 @@ test "failed snaps explain themselves" {
     assert failure_reason(-25204) == "the app did not respond in time"
     assert failure_reason(-7) == "macOS refused to move the window (status=-7)"
 }
+
+test "each kind of failure has its own exit code" {
+    assert exit_code(0) == 0u8
+    assert exit_code(-7) == 1u8
+    assert exit_code(-25211) == EXIT_NO_PERMISSION
+    assert exit_code(-6) == 4u8
+    assert exit_code(-3) == 5u8
+    assert exit_code(ONE_DISPLAY) == 6u8
+    assert exit_code(-25204) == 7u8
+    assert exit_code(NOT_CONFIRMED) == 8u8
+    assert exit_code(OFF_SCREEN) == 8u8
+    assert failure_reason(ONE_DISPLAY) == "there is only one display"
+}
+
+test "moving between displays has no plan when there is only one" {
+    let one = Vec.new<Rect>()
+    one.push(Rect { x: 0.0, y: 25.0, w: 1440.0, h: 900.0 })
+    let win = Rect { x: 100.0, y: 100.0, w: 600.0, h: 400.0 }
+    assert plan_action(Action.NextDisplay, one, win) is .None
+    assert plan_action(Action.PrevDisplay, one, win) is .None
+    assert plan_action(Action.LeftHalf, one, win) is .Some(_)
+}
