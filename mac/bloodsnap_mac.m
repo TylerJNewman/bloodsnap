@@ -4,6 +4,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 #import <dispatch/dispatch.h>
+#import <math.h>
 #import <signal.h>
 #import <unistd.h>
 
@@ -27,6 +28,10 @@ enum {
 };
 
 static const float BS_AX_TIMEOUT_SECONDS = 0.5f;
+static const useconds_t BS_SETTLE_MICROSECONDS = 60000;
+static const int BS_SETTLE_POLLS = 5;
+static AXUIElementRef g_target_app = NULL;
+static AXUIElementRef g_target_win = NULL;
 static bs_rect_t g_displays[BS_MAX_DISPLAYS];
 static uint32_t g_display_count = 0;
 
@@ -207,31 +212,32 @@ static int bs_copy_front_app_and_window(AXUIElementRef *out_app, AXUIElementRef 
     }
 }
 
-int32_t bs_get_front_window_frame(bs_rect_t *out) {
-    if (out == NULL) {
-        return -1;
+void bs_release_target(void) {
+    if (g_target_win != NULL) {
+        CFRelease(g_target_win);
+        g_target_win = NULL;
     }
-    AXUIElementRef app = NULL;
-    AXUIElementRef win = NULL;
-    int rc = bs_copy_front_app_and_window(&app, &win);
-    if (rc != 0) {
-        return (int32_t)rc;
+    if (g_target_app != NULL) {
+        CFRelease(g_target_app);
+        g_target_app = NULL;
     }
+}
 
+static int32_t bs_read_target_frame(bs_rect_t *out) {
     CFTypeRef pos_val = NULL;
     CFTypeRef size_val = NULL;
     CGPoint pt = CGPointZero;
     CGSize sz = CGSizeZero;
     int32_t status = 0;
 
-    if (AXUIElementCopyAttributeValue(win, kAXPositionAttribute, &pos_val) != kAXErrorSuccess ||
+    if (AXUIElementCopyAttributeValue(g_target_win, kAXPositionAttribute, &pos_val) != kAXErrorSuccess ||
         pos_val == NULL ||
         CFGetTypeID(pos_val) != AXValueGetTypeID() ||
         !AXValueGetValue((AXValueRef)pos_val, kAXValueTypeCGPoint, &pt)) {
         status = -4;
     }
     if (status == 0 &&
-        (AXUIElementCopyAttributeValue(win, kAXSizeAttribute, &size_val) != kAXErrorSuccess ||
+        (AXUIElementCopyAttributeValue(g_target_win, kAXSizeAttribute, &size_val) != kAXErrorSuccess ||
          size_val == NULL ||
          CFGetTypeID(size_val) != AXValueGetTypeID() ||
          !AXValueGetValue((AXValueRef)size_val, kAXValueTypeCGSize, &sz))) {
@@ -251,17 +257,64 @@ int32_t bs_get_front_window_frame(bs_rect_t *out) {
     if (size_val != NULL) {
         CFRelease(size_val);
     }
-    CFRelease(win);
-    CFRelease(app);
     return status;
 }
 
-int32_t bs_set_front_window_frame(double x, double y, double w, double h) {
-    AXUIElementRef app = NULL;
-    AXUIElementRef win = NULL;
-    int rc = bs_copy_front_app_and_window(&app, &win);
+// Picks the front window as the target. The calls below keep acting on that
+// same window, even if another one comes to the front during the snap.
+int32_t bs_target_front_window(bs_rect_t *out) {
+    if (out == NULL) {
+        return -1;
+    }
+    bs_release_target();
+    int rc = bs_copy_front_app_and_window(&g_target_app, &g_target_win);
     if (rc != 0) {
         return (int32_t)rc;
+    }
+    return bs_read_target_frame(out);
+}
+
+static int bs_same_frame(bs_rect_t a, bs_rect_t b) {
+    return fabs(a.x - b.x) <= 1.0 && fabs(a.y - b.y) <= 1.0 &&
+           fabs(a.w - b.w) <= 1.0 && fabs(a.h - b.h) <= 1.0;
+}
+
+// Reads where the target ended up after asking for x, y, w, h. Returns at once
+// if it is there. Otherwise some apps are still resizing, so wait until two
+// reads in a row agree, for at most BS_SETTLE_POLLS polls.
+int32_t bs_settled_target_frame(double x, double y, double w, double h, bs_rect_t *out) {
+    if (out == NULL) {
+        return -1;
+    }
+    if (g_target_win == NULL) {
+        return -3;
+    }
+    bs_rect_t wanted = { x, y, w, h };
+    bs_rect_t last;
+    int32_t rc = bs_read_target_frame(&last);
+    for (int i = 0; rc == 0 && !bs_same_frame(last, wanted); i++) {
+        if (i == BS_SETTLE_POLLS) {
+            return -8;
+        }
+        usleep(BS_SETTLE_MICROSECONDS);
+        bs_rect_t now;
+        rc = bs_read_target_frame(&now);
+        if (rc == 0 && bs_same_frame(now, last)) {
+            break;
+        }
+        last = now;
+    }
+    if (rc == 0) {
+        *out = last;
+    }
+    return rc;
+}
+
+int32_t bs_set_target_frame(double x, double y, double w, double h) {
+    AXUIElementRef app = g_target_app;
+    AXUIElementRef win = g_target_win;
+    if (app == NULL || win == NULL) {
+        return -3;
     }
 
     CFTypeRef fs_val = NULL;
@@ -269,8 +322,6 @@ int32_t bs_set_front_window_frame(double x, double y, double w, double h) {
         int is_fs = (fs_val == kCFBooleanTrue);
         CFRelease(fs_val);
         if (is_fs) {
-            CFRelease(win);
-            CFRelease(app);
             return -6;
         }
     }
@@ -312,8 +363,6 @@ int32_t bs_set_front_window_frame(double x, double y, double w, double h) {
     if (size_val != NULL) {
         CFRelease(size_val);
     }
-    CFRelease(win);
-    CFRelease(app);
     return status;
 }
 

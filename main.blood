@@ -5,8 +5,10 @@ extern service MacSnap {
     fn is_trusted(prompt: u32) -> u32 = "bs_is_trusted";
     fn snapshot_displays() -> u32 = "bs_snapshot_displays";
     fn get_snapshot_display(index: u32, mut out: Rect) -> i32 = "bs_get_snapshot_display";
-    fn get_front_window_frame(mut out: Rect) -> i32 = "bs_get_front_window_frame";
-    fn set_front_window_frame(x: f64, y: f64, w: f64, h: f64) -> i32 = "bs_set_front_window_frame";
+    fn target_front_window(mut out: Rect) -> i32 = "bs_target_front_window";
+    fn set_target_frame(x: f64, y: f64, w: f64, h: f64) -> i32 = "bs_set_target_frame";
+    fn settled_target_frame(x: f64, y: f64, w: f64, h: f64, mut out: Rect) -> i32 = "bs_settled_target_frame";
+    fn release_target() = "bs_release_target";
     fn close_and_mission_control() -> i32 = "bs_close_and_mission_control";
     fn register_hotkey(id: u32, keycode: u32, mods: u32) -> i32 = "bs_register_hotkey";
     fn unregister_all_hotkeys() = "bs_unregister_all_hotkeys";
@@ -52,22 +54,40 @@ priv fn execute_action(action: Action) -> i32 needs { MacSnap } {
     if displays.is_empty() {
         return -10
     }
+    let rc = snap_front_window(action, displays)
+    MacSnap.release_target()
+    rc
+}
+
+priv fn snap_front_window(action: Action, displays: Vec<Rect>) -> i32 needs { MacSnap } {
     let cur = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    let rc = MacSnap.get_front_window_frame(mut cur)
+    let rc = MacSnap.target_front_window(mut cur)
     if rc != 0 {
         return rc
     }
-    match plan_action(action, displays, cur) {
-        .Some(target) => MacSnap.set_front_window_frame(target.x, target.y, target.w, target.h),
+    let .Some(target) = plan_action(action, displays, cur) else { return 0 }
+    let set_rc = MacSnap.set_target_frame(target.x, target.y, target.w, target.h)
+    if set_rc != 0 {
+        return set_rc
+    }
+    // An app can refuse to get as small as asked, which pushes its far edge
+    // off the display. The snap itself worked, so a failed read is not an error.
+    let actual = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    if MacSnap.settled_target_frame(target.x, target.y, target.w, target.h, mut actual) != 0 {
+        return 0
+    }
+    let screen = displays[find_display_index(displays, target)]
+    match pull_on_screen(actual, screen) {
+        .Some(fixed) => MacSnap.set_target_frame(fixed.x, fixed.y, fixed.w, fixed.h),
         .None => 0,
     }
 }
 
-priv fn lookup_binding_action(bindings: Vec<Binding>, id: u32) -> Option<Action> {
+priv fn lookup_binding(bindings: Vec<Binding>, id: u32) -> Option<u64> {
     let i: u64 = 0
     while i < bindings.len() {
         if bindings[i].id == id {
-            return .Some(bindings[i].action)
+            return .Some(i)
         }
         i += 1
     }
@@ -115,8 +135,11 @@ priv fn run_daemon(bindings: Vec<Binding>, cfg_path: str) -> u8 needs { MacSnap,
             continue
         }
         warned_untrusted = false
-        if lookup_binding_action(bindings, id) is .Some(action) {
-            let _ = execute_action(action)
+        if lookup_binding(bindings, id) is .Some(at) {
+            let rc = execute_action(bindings[at].action)
+            if rc != 0 {
+                std.sys.Stdio.eprintln("bloodsnap: ${bindings[at].action_name} failed: ${failure_reason(rc)}")
+            }
         }
     }
     MacSnap.unregister_all_hotkeys()
@@ -196,7 +219,7 @@ pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, M
         }
         let rc = execute_action(action)
         if rc != 0 {
-            std.sys.Stdio.eprintln("bloodsnap: action '${action_arg}' failed (status=${rc})")
+            std.sys.Stdio.eprintln("bloodsnap: ${action_arg} failed: ${failure_reason(rc)}")
             return 1u8
         }
         return 0u8

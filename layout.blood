@@ -225,3 +225,29 @@ pub fn plan_action(action: Action, displays: Vec<Rect>, current: Rect) -> Option
         }
     }
 }
+
+/// Moves a window that sticks out of its display back inside, keeping its size.
+/// A window larger than the display lines up with the top left corner.
+pub fn pull_on_screen(win: Rect, screen: Rect) -> Option<Rect> {
+    let x = max_f64(screen.x, min_f64(win.x, screen.x + screen.w - win.w))
+    let y = max_f64(screen.y, min_f64(win.y, screen.y + screen.h - win.h))
+    if abs_f64(x - win.x) <= 1.0 && abs_f64(y - win.y) <= 1.0 {
+        return .None
+    }
+    .Some(Rect { x: x, y: y, w: win.w, h: win.h })
+}
+
+/// Explains a status from the macOS shim. Codes below -25000 are AXError values.
+pub fn failure_reason(status: i32) -> str {
+    match status {
+        -1 | -2 => "no app is in front",
+        -3 | -25205 | -25212 => "the front app has no window to move",
+        -4 | -5 => "the app did not share its window position and size",
+        -6 => "the window is full screen",
+        -10 => "no display was found",
+        -25202 => "the window closed",
+        -25204 => "the app did not respond in time",
+        -25211 => "Accessibility permission is off for BloodSnap",
+        _ => "macOS refused to move the window (status=${status})",
+    }
+}
