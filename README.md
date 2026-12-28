@@ -54,6 +54,8 @@ Or build and test the CLI binary without installing the LaunchAgent:
 ./bloodsnap --list
 ```
 
+To check snaps on a real window, run `tests/live.sh`. It opens a test window, snaps it, and measures where it lands. It takes a minute or two, needs Accessibility permission for the app you run it from, and moves no other window.
+
 ## Default Hotkeys (`~/.config/bloodsnap/keys.tsv`)
 
 | Hotkey | Action |

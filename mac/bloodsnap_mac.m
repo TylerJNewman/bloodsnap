@@ -30,6 +30,7 @@ enum {
 static const float BS_AX_TIMEOUT_SECONDS = 0.5f;
 static const useconds_t BS_SETTLE_MICROSECONDS = 60000;
 static const int BS_SETTLE_POLLS = 5;
+static const int BS_WATCH_POLLS = 10;
 static AXUIElementRef g_target_app = NULL;
 static AXUIElementRef g_target_win = NULL;
 static bs_rect_t g_displays[BS_MAX_DISPLAYS];
@@ -308,6 +309,44 @@ int32_t bs_settled_target_frame(double x, double y, double w, double h, bs_rect_
         *out = last;
     }
     return rc;
+}
+
+// Moves the target without touching its size.
+int32_t bs_move_target(double x, double y) {
+    if (g_target_win == NULL) {
+        return -3;
+    }
+    CGPoint pt = CGPointMake((CGFloat)x, (CGFloat)y);
+    AXValueRef pos_val = AXValueCreate(kAXValueTypeCGPoint, &pt);
+    if (pos_val == NULL) {
+        return -7;
+    }
+    AXError err = AXUIElementSetAttributeValue(g_target_win, kAXPositionAttribute, pos_val);
+    CFRelease(pos_val);
+    return (int32_t)err;
+}
+
+// Waits up to BS_WATCH_POLLS polls for the target's size to stop being w, h.
+// Returns 1 if it changed, 0 if it held, or a negative status. Always leaves
+// the last frame read in out.
+int32_t bs_watch_target_resize(double w, double h, bs_rect_t *out) {
+    if (out == NULL) {
+        return -1;
+    }
+    if (g_target_win == NULL) {
+        return -3;
+    }
+    for (int i = 0; i < BS_WATCH_POLLS; i++) {
+        usleep(BS_SETTLE_MICROSECONDS);
+        int32_t rc = bs_read_target_frame(out);
+        if (rc != 0) {
+            return rc;
+        }
+        if (fabs(out->w - w) > 1.0 || fabs(out->h - h) > 1.0) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int32_t bs_set_target_frame(double x, double y, double w, double h) {

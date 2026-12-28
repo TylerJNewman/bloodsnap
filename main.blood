@@ -8,6 +8,8 @@ extern service MacSnap {
     fn target_front_window(mut out: Rect) -> i32 = "bs_target_front_window";
     fn set_target_frame(x: f64, y: f64, w: f64, h: f64) -> i32 = "bs_set_target_frame";
     fn settled_target_frame(x: f64, y: f64, w: f64, h: f64, mut out: Rect) -> i32 = "bs_settled_target_frame";
+    fn move_target(x: f64, y: f64) -> i32 = "bs_move_target";
+    fn watch_target_resize(w: f64, h: f64, mut out: Rect) -> i32 = "bs_watch_target_resize";
     fn release_target() = "bs_release_target";
     fn close_and_mission_control() -> i32 = "bs_close_and_mission_control";
     fn register_hotkey(id: u32, keycode: u32, mods: u32) -> i32 = "bs_register_hotkey";
@@ -67,24 +69,38 @@ priv fn snap_front_window(action: Action, displays: Vec<Rect>) -> i32 needs { Ma
     }
     // Only a display move with nowhere to go has no plan here.
     let .Some(target) = plan_action(action, displays, cur) else { return ONE_DISPLAY }
-    let set_rc = MacSnap.set_target_frame(target.x, target.y, target.w, target.h)
-    if set_rc != 0 {
-        return set_rc
-    }
-    // An app can refuse to get as small as asked, which pushes its far edge
-    // off the display.
+    place_target(target, displays[find_display_index(displays, target)])
+}
+
+// An app can refuse to get as small as asked, which pushes its far edge off
+// the display, so move it back inside. A slow app looks the same until its
+// resize arrives, so keep watching after that move. If the size changes, the
+// app was only late: ask for the target again.
+priv fn place_target(target: Rect, screen: Rect) -> i32 needs { MacSnap } {
     let actual = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    if MacSnap.settled_target_frame(target.x, target.y, target.w, target.h, mut actual) != 0 {
-        return NOT_CONFIRMED
-    }
-    let screen = displays[find_display_index(displays, target)]
-    let .Some(fixed) = pull_on_screen(actual, screen) else { return 0 }
-    let fix_rc = MacSnap.set_target_frame(fixed.x, fixed.y, fixed.w, fixed.h)
-    if fix_rc != 0 {
-        return fix_rc
-    }
-    if MacSnap.settled_target_frame(fixed.x, fixed.y, fixed.w, fixed.h, mut actual) != 0 {
-        return NOT_CONFIRMED
+    let retried = false
+    while true {
+        let set_rc = MacSnap.set_target_frame(target.x, target.y, target.w, target.h)
+        if set_rc != 0 {
+            return set_rc
+        }
+        if MacSnap.settled_target_frame(target.x, target.y, target.w, target.h, mut actual) != 0 {
+            return NOT_CONFIRMED
+        }
+        let .Some(fixed) = pull_on_screen(actual, screen) else { return 0 }
+        // Move only. Repeating the old size could cancel a resize on its way.
+        let move_rc = MacSnap.move_target(fixed.x, fixed.y)
+        if move_rc != 0 {
+            return move_rc
+        }
+        let resized = MacSnap.watch_target_resize(fixed.w, fixed.h, mut actual)
+        if resized < 0 {
+            return NOT_CONFIRMED
+        }
+        if resized == 0 || retried {
+            break
+        }
+        retried = true
     }
     if pull_on_screen(actual, screen) is .Some(_) { OFF_SCREEN } else { 0 }
 }

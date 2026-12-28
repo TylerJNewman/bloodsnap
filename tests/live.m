@@ -256,14 +256,15 @@ int main(int argc, char **argv) {
             return Near(r, Wanted(@"right_half", s), 17) ? nil : @"not within one step";
         });
 
-        // Slower apps are reported, not required: past some delay no check can
-        // tell an app that is still resizing from one that refused.
+        // BloodSnap watches for a late resize for about 0.6 seconds. Beyond that
+        // it can't tell a slow app from one that refused, so only report it.
         Window.kind = Slow;
-        for (NSNumber *delay in @[ @0.04, @0.1, @0.2, @0.4 ]) {
+        for (NSNumber *delay in @[ @0.04, @0.1, @0.2, @0.4, @1.0 ]) {
             Window.delay = delay.doubleValue;
             Case([NSString stringWithFormat:@"right_third, resizes %.0f ms late", Window.delay * 1000], @"right_third",
-                 rounds, Window.delay < 0.05, ^NSString *(NSRect r, int code) {
+                 rounds, Window.delay < 0.5, ^NSString *(NSRect r, int code) {
                 NSRect want = Wanted(@"right_third", s);
+                if (code != 0) return @"should exit 0";
                 return Near(r, want, Tolerance) ? nil : [@"wanted " stringByAppendingString:Show(want)];
             });
         }
