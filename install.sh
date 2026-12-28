@@ -107,7 +107,13 @@ else
   xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
 fi
 
-codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_DIR" 2>/dev/null
+# macOS ties the Accessibility permission to the signature. An ad-hoc signature
+# ("-") changes with every build; a fixed certificate keeps the permission.
+SIGN_IDENTITY="${BLOODSNAP_SIGN_IDENTITY:--}"
+if ! codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP_DIR"; then
+  echo "Could not sign BloodSnap with '${SIGN_IDENTITY}'." >&2
+  exit 1
+fi
 codesign --verify --deep "$APP_DIR"
 ln -sfn "$APP_DIR/Contents/MacOS/bloodsnap" "$BIN_LINK"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_DIR" 2>/dev/null || true
