@@ -267,3 +267,67 @@ test "a window centered between displays belongs to the one it overlaps most" {
     assert find_display_index(displays, Rect { x: 850.0, y: 100.0, w: 600.0, h: 400.0 }) == 1u64
     assert find_display_index(displays, Rect { x: 750.0, y: 100.0, w: 600.0, h: 400.0 }) == 0u64
 }
+
+test "a window that refuses to shrink is pulled back on screen" {
+    let screen = Rect { x: 0.0, y: 25.0, w: 1440.0, h: 900.0 }
+    // Asked for the right half, but the app stays 900 wide.
+    let wide = Rect { x: 720.0, y: 25.0, w: 900.0, h: 900.0 }
+    if pull_on_screen(wide, screen) is .Some(r) {
+        assert same_rect(r, Rect { x: 540.0, y: 25.0, w: 900.0, h: 900.0 })
+    } else {
+        assert false
+    }
+    // Asked for the bottom right quarter, but it is too tall as well.
+    let tall = Rect { x: 720.0, y: 475.0, w: 900.0, h: 600.0 }
+    if pull_on_screen(tall, screen) is .Some(r) {
+        assert same_rect(r, Rect { x: 540.0, y: 325.0, w: 900.0, h: 600.0 })
+    } else {
+        assert false
+    }
+    // Larger than the display: keep the title bar and left edge reachable.
+    let huge = Rect { x: 720.0, y: 25.0, w: 2000.0, h: 1200.0 }
+    if pull_on_screen(huge, screen) is .Some(r) {
+        assert same_rect(r, Rect { x: 0.0, y: 25.0, w: 2000.0, h: 1200.0 })
+    } else {
+        assert false
+    }
+}
+
+test "a window that landed on screen is left alone" (seed: u64, mut random: std.Tape) {
+    let screen = random_display(mut random)
+    let cur = random_window(mut random)
+    assert pull_on_screen(compute_frame(Action.RightHalf, screen, cur), screen) is .None
+    assert pull_on_screen(compute_frame(Action.BottomRight, screen, cur), screen) is .None
+    // Terminals round down to whole characters, which leaves a small gap.
+    let short = Rect { x: screen.x + 100.0, y: screen.y + 100.0, w: 300.0, h: 200.0 }
+    assert pull_on_screen(short, screen) is .None
+}
+
+test "failed snaps explain themselves" {
+    assert failure_reason(-6) == "the window is full screen"
+    assert failure_reason(-3) == "the front app has no window to move"
+    assert failure_reason(-25204) == "the app did not respond in time"
+    assert failure_reason(-7) == "macOS refused to move the window (status=-7)"
+}
+
+test "each kind of failure has its own exit code" {
+    assert exit_code(0) == 0u8
+    assert exit_code(-7) == 1u8
+    assert exit_code(-25211) == EXIT_NO_PERMISSION
+    assert exit_code(-6) == 4u8
+    assert exit_code(-3) == 5u8
+    assert exit_code(ONE_DISPLAY) == 6u8
+    assert exit_code(-25204) == 7u8
+    assert exit_code(NOT_CONFIRMED) == 8u8
+    assert exit_code(OFF_SCREEN) == 8u8
+    assert failure_reason(ONE_DISPLAY) == "there is only one display"
+}
+
+test "moving between displays has no plan when there is only one" {
+    let one = Vec.new<Rect>()
+    one.push(Rect { x: 0.0, y: 25.0, w: 1440.0, h: 900.0 })
+    let win = Rect { x: 100.0, y: 100.0, w: 600.0, h: 400.0 }
+    assert plan_action(Action.NextDisplay, one, win) is .None
+    assert plan_action(Action.PrevDisplay, one, win) is .None
+    assert plan_action(Action.LeftHalf, one, win) is .Some(_)
+}
